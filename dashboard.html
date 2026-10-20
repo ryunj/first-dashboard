@@ -51,7 +51,11 @@ main.wrap{position:relative;z-index:0}
 .menu button[aria-pressed="true"]{color:var(--ink);border-bottom-color:var(--ink)}
 .bar2{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding-block:6px}
 .period-bar{display:grid;grid-template-columns:minmax(0,1fr) 380px;align-items:start}
-.period-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;min-width:0}
+.period-controls{display:grid;grid-template-columns:auto auto minmax(210px,1fr) auto auto auto auto;align-items:center;gap:8px 10px;min-width:0}
+.period-controls>*{min-width:0}
+#fAt{display:grid;grid-template-columns:auto minmax(0,1fr) auto}
+#fAt select{width:100%;max-width:none;min-width:0}
+#fCmpY{white-space:nowrap}
 #fCmpY.off{opacity:.45}
 /* 상단 필터(회원구분 · 채널 · BPU · 카테고리) — 기본 접힘, 접힌 동안은 고른 조건을 한 줄로 */
 .filt-tg{display:inline-flex;align-items:center;gap:6px;max-width:min(560px,100%);min-width:0;padding:5px 11px;border:1px solid var(--border);border-radius:8px;background:var(--surface);color:var(--ink);font-size:13px;font-weight:600;cursor:pointer}
@@ -63,7 +67,8 @@ main.wrap{position:relative;z-index:0}
 .filt-tg[aria-expanded="true"] .filt-ic{transform:rotate(90deg)}
 .filt-tg b{min-width:17px;padding:0 5px;border-radius:9px;background:var(--c1);color:#fff;font-size:11px;line-height:17px;text-align:center}
 .filt-sum{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400;color:var(--muted);font-size:12px}
-@media screen and (max-width:900px){.period-bar{grid-template-columns:1fr}.period-bar>.filt-tg{width:100%;justify-self:stretch}}
+@media screen and (max-width:1400px){.period-bar{grid-template-columns:1fr}.period-bar>.filt-tg{width:100%;justify-self:stretch}}
+@media screen and (max-width:900px){.period-controls{display:flex;flex-wrap:wrap}.period-bar>.filt-tg{width:100%;justify-self:stretch}}
 #filtRows{border-top:1px dashed var(--grid);margin-top:2px}
 .bar2:last-child{padding-bottom:10px}
 .seg{display:inline-flex;background:var(--surface-2);border-radius:8px;padding:2px}
