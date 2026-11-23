@@ -3,6 +3,8 @@
 
 const DAY = 864e5;
 const ALL_METRICS = ['amt', 'cust', 'aov', 'tr', 'sg', 'jr', 'cr', 'fpr'];
+// 첫구매율은 화면에서 고른 기준(트래픽 · 가입자)에 따라 이름이 달라진다 — 답변에도 그 기준을 적는다
+const mname = (dash, id) => (dash.metName ? dash.metName(id) : dash.MET[id].name);
 const METRIC_ALIASES = [
   ['당일가입 CR', 'cr'], ['당일가입CR', 'cr'], ['첫구매 거래액', 'amt'], ['첫구매 고객수', 'cust'],
   ['비회원 트래픽', 'tr'], ['첫구매 객단가', 'aov'], ['첫구매율', 'fpr'], ['가입자수', 'sg'],
@@ -346,10 +348,10 @@ function analyze(parsed, dash) {
   for (const result of (primaryMetric ? eventResults.slice(0, 2) : [])) {
     const item = result.items.find(value => value.metric === primaryMetric);
     if (!item || item.values.during.avg == null) {
-      summary.push(`${result.event.name}: 행사 기간의 ${dash.MET[primaryMetric].name} 데이터가 부족합니다.`);
+      summary.push(`${result.event.name}: 행사 기간의 ${mname(dash, primaryMetric)} 데이터가 부족합니다.`);
       continue;
     }
-    summary.push(`${result.event.name}: 행사 중 ${dash.MET[primaryMetric].name}은 전 ${parsed.preDays}일 대비 ${signed(item.preToDuring)} 변했습니다.`);
+    summary.push(`${result.event.name}: 행사 중 ${mname(dash, primaryMetric)}은 전 ${parsed.preDays}일 대비 ${signed(item.preToDuring)} 변했습니다.`);
   }
   if (primaryMetric && eventResults.length > 1) {
     const first = eventResults[0].items.find(value => value.metric === primaryMetric);
@@ -391,7 +393,7 @@ function renderAnalysis(result, dash) {
         const sub = flow && value.sum != null ? `<small>합계 ${esc(dash.fmt(item.metric, value.sum))}</small>` : '';
         return `<td>${esc(main)}${sub}</td>`;
       };
-      return `<tr><th>${esc(dash.MET[item.metric].name)}<small>${esc(item.row.label || '')}</small></th>${cell('pre')}${cell('during')}${cell('post')}<td>${esc(signed(item.preToDuring))}</td><td>${esc(signed(item.duringToPost))}</td></tr>`;
+      return `<tr><th>${esc(mname(dash, item.metric))}<small>${esc(item.row.label || '')}</small></th>${cell('pre')}${cell('during')}${cell('post')}<td>${esc(signed(item.preToDuring))}</td><td>${esc(signed(item.duringToPost))}</td></tr>`;
     }).join('');
     return `<section class="aiq-result"><h4>${esc(eventResult.event.name)} <span>${esc(eventResult.event.start)} ~ ${esc(eventResult.event.end)}</span></h4><div class="aiq-table-wrap"><table class="aiq-table"><thead><tr><th>지표</th><th>전 ${p.preDays}일</th><th>행사 중</th><th>후 ${p.postDays}일</th><th>전→중</th><th>중→후</th></tr></thead><tbody>${rows}</tbody></table></div></section>`;
   }).join('');
@@ -408,7 +410,7 @@ function renderAnalysis(result, dash) {
     }).join('');
     return `<section class="aiq-result"><h4>${esc(eventResult.event.name)} · 상품 실적</h4><div class="aiq-conditions">채널 ${esc(q.filters.channels.join('·'))} · BPU ${esc(q.filters.bpus.join('·'))} · 카테고리 ${esc(q.filters.categories.join('·'))}</div><p><b>합계</b> · 거래액 ${esc((q.total.a / 1e6).toLocaleString('ko-KR', {maximumFractionDigits: 1}))} 백만원 · 주문고객수 ${esc(Math.round(q.total.u).toLocaleString('ko-KR'))} 명</p>${groups}</section>`;
   }).join('');
-  const kpi = result.kpi ? `<section class="aiq-result"><h4>${esc(result.kpi.y)}년 KPI</h4><div class="aiq-table-wrap"><table class="aiq-table"><thead><tr><th>지표</th><th>실적</th><th>목표</th><th>달성률</th><th>남은 기간 일평균 필요</th></tr></thead><tbody>${Object.entries(result.kpi.rows).map(([id, row]) => `<tr><th>${esc(dash.MET[id].name)}</th><td>${esc(dash.fmt(id, row.act))}</td><td>${row.target == null ? '데이터 없음' : esc(dash.fmt(id, row.target))}</td><td>${row.ach == null ? '–' : esc((row.ach * 100).toFixed(1)) + '%'}</td><td>${row.need == null ? '–' : esc(dash.fmt(id, row.need))}</td></tr>`).join('')}</tbody></table></div></section>` : (p.families.includes('kpi') ? '<section class="aiq-result"><h4>KPI</h4><p>이 백업에 KPI 목표 데이터가 없습니다.</p></section>' : '');
+  const kpi = result.kpi ? `<section class="aiq-result"><h4>${esc(result.kpi.y)}년 KPI</h4><div class="aiq-table-wrap"><table class="aiq-table"><thead><tr><th>지표</th><th>실적</th><th>목표</th><th>달성률</th><th>남은 기간 일평균 필요</th></tr></thead><tbody>${Object.entries(result.kpi.rows).map(([id, row]) => `<tr><th>${esc(mname(dash, id))}</th><td>${esc(dash.fmt(id, row.act))}</td><td>${row.target == null ? '데이터 없음' : esc(dash.fmt(id, row.target))}</td><td>${row.ach == null ? '–' : esc((row.ach * 100).toFixed(1)) + '%'}</td><td>${row.need == null ? '–' : esc(dash.fmt(id, row.need))}</td></tr>`).join('')}</tbody></table></div></section>` : (p.families.includes('kpi') ? '<section class="aiq-result"><h4>KPI</h4><p>이 백업에 KPI 목표 데이터가 없습니다.</p></section>' : '');
   const action = !result.primaryMetric ? '' : result.action.insufficient
     ? `<b>예측 근거 부족</b> · 계산 가능한 과거 행사 ${result.action.evidenceCount}개 (2개 이상 필요)`
     : `<b>권장 액션 시작</b> · ${esc(result.action.actionDate || offsetText(result.action.actionOffset))} <span>예상 상승 ${esc(offsetText(result.action.onsetOffset))}보다 14일 전</span>`;
@@ -484,7 +486,7 @@ function buildEvidence(result, dash) {
       title: `${eventResult.event.name} · 핵심 실적`,
       columns: ['지표', `전 ${parsed.preDays}일`, '행사 중', `후 ${parsed.postDays}일`, '전→중', '중→후'],
       rows: eventResult.items.map(item => [
-        `${dash.MET[item.metric].name}${item.row.label ? ` · ${item.row.label}` : ''}`,
+        `${mname(dash, item.metric)}${item.row.label ? ` · ${item.row.label}` : ''}`,
         formatValue(dash, item.metric, item.values.pre.avg), formatValue(dash, item.metric, item.values.during.avg),
         formatValue(dash, item.metric, item.values.post.avg), signed(item.preToDuring), signed(item.duringToPost),
       ]),
@@ -496,7 +498,7 @@ function buildEvidence(result, dash) {
   });
   if (result.kpi) sections.push({
     title: `${result.kpi.y}년 KPI`, columns: ['지표', '실적', '목표', '달성률', '남은 기간 일평균 필요'],
-    rows: Object.entries(result.kpi.rows).map(([id, row]) => [dash.MET[id].name, dash.fmt(id, row.act), row.target == null ? '데이터 없음' : dash.fmt(id, row.target), row.ach == null ? '–' : `${(row.ach * 100).toFixed(1)}%`, row.need == null ? '–' : dash.fmt(id, row.need)]),
+    rows: Object.entries(result.kpi.rows).map(([id, row]) => [mname(dash, id), dash.fmt(id, row.act), row.target == null ? '데이터 없음' : dash.fmt(id, row.target), row.ach == null ? '–' : `${(row.ach * 100).toFixed(1)}%`, row.need == null ? '–' : dash.fmt(id, row.need)]),
   });
   for (const eventResult of result.productResults) {
     const query = eventResult.result;

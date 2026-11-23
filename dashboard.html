@@ -277,8 +277,8 @@ a.pc:hover{text-decoration:underline}
 .grid td.al,.grid th.al{text-align:left}
 /* 상품 구성 — 채널 구성 띠 · 분산 · 상품×채널 표 */
 .pd-filter{padding-block:0 8px}
-.tag-b{margin-left:6px;padding:1px 6px;border-radius:5px;font-size:10.5px;font-weight:600;background:color-mix(in srgb,var(--c1) 12%,var(--surface));color:var(--c1);vertical-align:1px}
-.tag-b.off{background:var(--wash);color:var(--muted)}
+.tag-b,.tag-f{margin-left:6px;padding:1px 6px;border-radius:5px;font-size:10.5px;font-weight:600;background:color-mix(in srgb,var(--c1) 12%,var(--surface));color:var(--c1);vertical-align:1px}
+.tag-b.off,.tag-f.q{background:var(--wash);color:var(--muted)}
 .pb.pb-sel{background:color-mix(in srgb,var(--c1) 7%,transparent);box-shadow:inset 3px 0 0 var(--c1)}
 .pb.pb-sel .pn{font-weight:700;color:var(--ink)}
 .pb.pb-sel .pb-n{flex-direction:row;align-items:center;gap:2px}
@@ -573,7 +573,15 @@ body.pdfcap .pgrid{grid-template-columns:minmax(0,1fr) minmax(0,1.3fr)!important
   <div class="card bk-banner" id="bkBanner" role="status" hidden><span id="bkInfo"></span><button class="btn" id="btnBkClear" type="button">원래 데이터로 돌아가기</button></div>
   <div id="printHead"></div>
   <section id="sumSec">
-    <div class="sec-h"><h2>실적 요약</h2><span class="desc" id="sumDesc"></span></div>
+    <div class="sec-h"><h2>실적 요약</h2><span class="desc" id="sumDesc"></span>
+      <div class="tools">
+        <span class="hint">첫구매율 기준</span>
+        <div class="seg" role="group" aria-label="첫구매율 기준">
+          <button type="button" data-set="fprB" data-v="tr" title="비회원 트래픽 대비 첫구매 전환">비회원 트래픽</button>
+          <button type="button" data-set="fprB" data-v="sg" id="btnFprSg" title="가입자 대비 당년신규 첫구매 고객수">가입자</button>
+        </div>
+      </div>
+    </div>
     <div class="tiles" id="tiles"></div>
   </section>
 
@@ -759,7 +767,7 @@ const isoMonday = (y, w) => { const jan4 = Date.UTC(y, 0, 4); return ymd(jan4 - 
 const DAILY = {s: D.daily.s, dates: D.daily.p, idx: new Map(D.daily.p.map((d, i) => [d, i]))};
 const WEEKLY = {s: D.weekly.s, p: D.weekly.p, byIso: new Map(D.weekly.p.map((p, i) => [`${p.y}-${p.w}`, i]))};
 const FALLBACK = new Set(['amt', 'cust', 'sg', 'crn']);
-const UNIQUE_TR = new Set(['tr', 'jr', 'fpr']);  // 트래픽 기반 지표
+const UNIQUE_TR = new Set(['tr', 'jr', 'fpr']);  // 트래픽 기반 지표 — fpr 은 기준 토글에 따라 trBased() 로 다시 판단한다
 const wAmt = WEEKLY.s['amt|T|*TOTAL'] || [];
 const wCover = WEEKLY.p.filter((p, i) => wAmt[i] != null);
 const FIRST = [DAILY.dates[0], ...wCover.map(p => p.start)].filter(Boolean).sort()[0];
@@ -769,6 +777,13 @@ const YEARS = [...new Set(DAILY.dates.map(d => +d.slice(0, 4)).filter(y => y >= 
 
 // 2023~2024년은 신규회원대시보드 '총)첫구매 (전체)'로 대신한다 — 회원구분 '전체'만
 const AMT_FIRST = (() => { const a = DAILY.s['amt|T|*TOTAL']; if (a) for (let i = 0; i < a.length; i++) if (a[i] != null) return DAILY.dates[i]; return '9999'; })();
+// 첫구매율 '가입자 기준'의 분자 = 당년신규(당월신규+기가입신규) 첫구매 고객수.
+// 회원구분 분해(cust|1 · cust|2)는 2025년부터라, 그 이전은 신규회원대시보드 '총)첫구매 고객수 (당년신규)'(nyc)로 대신한다.
+// 두 원천은 겹치는 해에서 0.01~0.04%만 차이나서 경계에서 선이 튀지 않는다.
+const SEG_FIRST = (() => { const a = DAILY.s['cust|1|*TOTAL']; if (a) for (let i = 0; i < a.length; i++) if (a[i] != null) return DAILY.dates[i]; return '9999'; })();
+const SEG_FIRST_Y = +SEG_FIRST.slice(0, 4);
+const NYC_FIRST = (() => { const a = DAILY.s['nyc|*TOTAL']; if (a) for (let i = 0; i < a.length; i++) if (a[i] != null) return DAILY.dates[i]; return '9999'; })();
+const FPR_SG_FIRST_Y = Math.min(SEG_FIRST_Y, +NYC_FIRST.slice(0, 4));
 const ALT_BASE = {amt: 'nma', cust: 'nmc'};
 const altKey = (base, key) => (ALT_BASE[base] && key.startsWith(`${base}|T|`) ? `${ALT_BASE[base]}|${key.slice(base.length + 3)}` : null);
 const altUsed = dates => { const a = DAILY.s['nma|*TOTAL']; return !!a && dates.some(d => d < AMT_FIRST && a[DAILY.idx.get(d)] != null); };
@@ -804,11 +819,40 @@ function sumBase(base, key, dates, allowWeekly) {
   return {v, n, est: est || (gap && n > 0)};
 }
 
-/* ---------- 지표 · 채널 · 회원구분 ---------- */
+/* ---------- 지표 · 채널 · 회원구분 ----------
+   첫구매율은 분모를 고를 수 있다(S.fprB).
+   sg = 가입자 대비 당년신규 첫구매 고객수 (기본)
+   tr = 비회원 트래픽 대비 첫구매 전환 (예전부터 쓰던 기준)
+   지표 id 는 'fpr' 그대로 둔다 — 표·차트·엑셀·AI 질문·메모가 모두 같은 id 를 쓰기 때문. */
+// 가입자 기준 분자: 2025년부터는 당월신규+기가입신규, 그 이전은 신규회원대시보드 당년신규 고객수.
+// 분자는 상품 필터를 태우지 않는다(bpu · 상품군 전체) — 분모 가입자수와 기준을 맞추려고.
+function fprSgNum(row, dates, allow) {
+  const old = dates.filter(d => d < SEG_FIRST), cur = dates.filter(d => d >= SEG_FIRST);
+  let v = 0, n = 0, est = false;
+  if (old.length) { const r = sumBase('nyc', `nyc|${row.ch}`, old, false); v += r.v; n += r.n; est = est || r.est; }
+  if (cur.length) {
+    const a = baseSum('cust', {...row, seg: '1', bpu: -1, grp: -1}, cur, allow);
+    const b = baseSum('cust', {...row, seg: '2', bpu: -1, grp: -1}, cur, allow);
+    v += a.v + b.v; n += a.n; est = est || a.est || b.est;  // n 은 날짜 수라 분자 둘을 더해도 그대로
+  }
+  return {v, n, est};
+}
+const FPR_BASE = {
+  tr: {dp: 2, num: 'fpn', den: 'tr', note: '비회원 트래픽 대비 첫구매 전환', tag: '트래픽'},
+  sg: {dp: 1, num: 'cust', den: 'sg', note: '가입자 대비 당년신규 첫구매 고객수', tag: '가입자', numFn: fprSgNum},
+};
+const fprSgOk = () => S.year >= FPR_SG_FIRST_Y;
+const fprB = () => (S.fprB === 'sg' && fprSgOk() ? 'sg' : 'tr');
+let FPR_DEF = null, FPR_DEF_K = '';
+const fprDef = () => {
+  const k = fprB();
+  if (FPR_DEF_K !== k) { FPR_DEF_K = k; FPR_DEF = {name: '첫구매율', type: 'ratio', pct: true, ...FPR_BASE[k]}; }
+  return FPR_DEF;
+};
 const MET = {
   amt:  {name: '첫구매 거래액', unit: '백만원', type: 'flow', base: 'amt'},
   cust: {name: '첫구매 고객수', unit: '명', type: 'flow', base: 'cust'},
-  fpr:  {name: '첫구매율', type: 'ratio', pct: true, dp: 2, num: 'fpn', den: 'tr'},
+  get fpr() { return fprDef(); },
   aov:  {name: '첫구매 객단가', unit: '원', type: 'ratio', num: 'amt', den: 'cust'},
   tr:   {name: '비회원 트래픽', unit: '', type: 'flow', base: 'tr'},
   sg:   {name: '가입자수', unit: '명', type: 'flow', base: 'sg'},
@@ -859,7 +903,8 @@ function compute(m, row, dates, wi, mode = S.mode) {
   }
   // 분자·분모의 기간 커버리지를 맞추려고 둘 다 보조값이 가능할 때만 주별 raw 사용
   const allow = FALLBACK.has(M.num) && FALLBACK.has(M.den);
-  const a = baseSum(M.num, row, dates, allow), b = baseSum(M.den, row, dates, allow);
+  // numFn: 분자를 다른 회원구분 · 원천으로 모아야 하는 지표(첫구매율 가입자 기준)
+  const a = M.numFn ? M.numFn(row, dates, allow) : baseSum(M.num, row, dates, allow), b = baseSum(M.den, row, dates, allow);
   return enough(a.n) && enough(b.n) && b.v ? {v: a.v / b.v, est: a.est || b.est} : {v: null, est: false};
 }
 function delta(m, c, p) {
@@ -897,9 +942,9 @@ const rawOf = (m, v) => ok(v) ? [+(MET[m].pct ? v * 100 : m === 'amt' ? v / 1e6 
 
 /* ---------- 상태 ---------- */
 const DEF = {mode: 'avg', grain: 'month', year: YEARS[0], chans: ['*TOTAL'], segs: ['T'],
-             range: {week: '13', day: '30'}, layout: 'block', cmp: 'yoy', at: {month: '', week: '', day: ''}};
+             range: {week: '13', day: '30'}, layout: 'block', cmp: 'yoy', fprB: 'sg', at: {month: '', week: '', day: ''}};
 const STORE_KEY = 'fp-dashboard-v4';
-const ALLOWED = {mode: ['avg', 'sum'], grain: ['month', 'week', 'day'], layout: ['block', 'stack'], cmp: ['yoy', 'pop']};
+const ALLOWED = {mode: ['avg', 'sum'], grain: ['month', 'week', 'day'], layout: ['block', 'stack'], cmp: ['yoy', 'pop'], fprB: ['tr', 'sg']};
 let S = (() => {
   let s = JSON.parse(JSON.stringify(DEF));
   try {
@@ -935,6 +980,7 @@ const save = () => {
   const h = new URLSearchParams({mode: S.mode, grain: S.grain, year: S.year, chans: selChans().join(','), segs: selSegs().join(','), layout: S.layout});
   if (S.grain !== 'month') h.set('range', S.range[S.grain]);
   if (S.cmp !== 'yoy') h.set('cmp', S.cmp);
+  if (S.fprB !== DEF.fprB) h.set('fprB', S.fprB);
   if (S.cmpY > 1) h.set('cy', S.cmpY);
   if (S.at[S.grain]) h.set('at', S.at[S.grain]);
   if (PRD) {
@@ -989,12 +1035,23 @@ const PROD_MET = new Set(['amt', 'cust', 'aov']);  // 상품 데이터로 다시
 const filtBase = () => (cubeOn() ? '상품관점 기준' : '상품 기준');
 const baseNote = m => !prodFiltOn() ? '' : PROD_MET.has(m) ? filtBase() : '전체 기준(이 필터 미적용)';
 const baseTag = m => !prodFiltOn() ? '' : `<small class="tag-b${PROD_MET.has(m) ? '' : ' off'}" title="${PROD_MET.has(m) ? filtBase() : '전체 기준(이 필터 미적용)'}">${PROD_MET.has(m) ? (cubeOn() ? '상품관점' : '상품 기준') : '전체 기준'}</small>`;  // 타일 칸이 좁아 짧게
+// 타일은 칸이 좁아 '트래픽 / 가입자'로만 — 어느 기준으로 본 첫구매율인지 화면에 늘 남긴다
+// tag-f 는 상품 필터 배지(tag-b)와 뜻이 다르므로 클래스를 따로 쓴다. 기본(트래픽)은 조용히, 바꾼 기준은 강조.
+const fprTag = m => m !== 'fpr' ? '' : `<small class="tag-f${fprB() === 'tr' ? ' q' : ''}" title="${esc(fprDef().note)}">${fprDef().tag}</small>`;
+// 엑셀 · 질문 답변처럼 화면 밖으로 나가는 곳은 이름에 기준을 적어 둔다
+const metName = m => MET[m].name + (m === 'fpr' ? ` (${fprDef().tag} 기준)` : '');
 let ALT_NOTE = false;  // 지금 보는 기간(당해 · 비교)에 신규회원대시보드 대체 값이 섞였는가 — render 때 정한다
 const altYear = () => String(+AMT_FIRST.slice(0, 4) - 1);
 const altNote = m => (ALT_NOTE && PROD_MET.has(m) && !prodFiltOn() ? `${altYear()}년 이전 = 신규회원대시보드 총)첫구매(전체) 기준` : '');
 const catMetricNote = m => !grpFiltOn() ? '' : PROD_MET.has(m)
   ? `상품군 ${grpTxt()}` : `상품군 ${grpTxt()} 필터 미적용`;
-const trNote = m => [UNIQUE_TR.has(m) && S.grain === 'month' ? '일자 합산 트래픽 기준' : '', catMetricNote(m), baseNote(m), altNote(m)].filter(Boolean).join(' · ');
+const trBased = m => UNIQUE_TR.has(m) && (m !== 'fpr' || fprB() === 'tr');  // 첫구매율은 가입자 기준이면 트래픽 지표가 아니다
+let FPR_OVER = false;  // 지금 화면에 100%를 넘는 채널이 있는가(가입 채널 ≠ 구매 채널) — buildModel 에서 정한다
+const fprNote = m => m !== 'fpr' ? '' : fprDef().note
+  + (fprB() === 'sg' && FPR_OVER ? ' · ⚠ 100% 초과 채널은 가입 채널과 구매 채널 귀속이 달라 참고용' : '')
+  + (fprB() === 'sg' && S.year < SEG_FIRST_Y ? ` · ${SEG_FIRST_Y}년 이전 분자는 신규회원대시보드 총)첫구매 고객수(당년신규) 기준` : '')
+  + (S.fprB === 'sg' && !fprSgOk() ? ` · ${S.year}년은 당년신규 첫구매 원천이 없어 트래픽 기준으로 봅니다` : '');
+const trNote = m => [trBased(m) && S.grain === 'month' ? '일자 합산 트래픽 기준' : '', fprNote(m), catMetricNote(m), baseNote(m), altNote(m)].filter(Boolean).join(' · ');
 
 /* ---------- 기간 열: 각 열 = 당해 날짜 목록(cur) + 비교 날짜 목록(prev) ----------
    비교 기준 S.cmp — yoy: 364일 전 동기간·동요일(prevY) · pop: 직전 기간 = 전월·전주·전일(prevP). 두 쪽을 다 들고 있고 선택한 쪽을 prev 로 쓴다. */
@@ -1109,6 +1166,13 @@ function buildModel(cols) {
   ALT_NOTE = cols.some(c => altUsed(c.cur) || altUsed(c.prev || []));
   const mdl = {};
   for (const m of METRICS) mdl[m] = seriesKeys(m).map(r => ({...r, label: rowLabel(m, r), vals: cols.map(c => evalCol(m, r, c))}));
+  // 가입자 기준 첫구매율에서 100%를 넘는 채널(가입 채널 ≠ 구매 채널)은 이름에 ⚠ 를 붙여 둔다
+  FPR_OVER = false;
+  if (fprB() === 'sg') for (const r of mdl.fpr) {
+    if (!r.vals.some(v => ok(v.c) && v.c > 1)) continue;
+    r.label += ' ⚠';
+    FPR_OVER = true;
+  }
   return mdl;
 }
 
@@ -1118,6 +1182,14 @@ const RANGES = {week: [['8', '8주'], ['13', '13주'], ['26', '26주'], ['all', 
 const AT_LBL = {month: '기준 월', week: '기준 주', day: '기준 일'};
 function syncControls() {
   document.querySelectorAll('[data-set]').forEach(b => b.setAttribute('aria-pressed', String(S[b.dataset.set] === b.dataset.v)));
+  // 첫구매율 기준은 고른 값이 아니라 실제로 쓰이는 값(원천이 없는 해는 트래픽으로 되돌림)을 눌린 상태로 보여 준다
+  document.querySelectorAll('[data-set="fprB"]').forEach(b => b.setAttribute('aria-pressed', String(fprB() === b.dataset.v)));
+  const bSg = $('#btnFprSg');
+  if (bSg) {
+    bSg.disabled = !fprSgOk();
+    bSg.title = fprSgOk() ? '가입자 대비 당년신규 첫구매 고객수'
+      : `${FPR_SG_FIRST_Y}년부터 — ${S.year}년은 당년신규 첫구매 원천이 없어 가입자 기준을 쓸 수 없습니다`;
+  }
   $('#selYear').innerHTML = YEARS.map(y => `<option value="${y}"${y === S.year ? ' selected' : ''}>${y}년</option>`).join('');
   $('#fRange').hidden = S.grain === 'month';
   if (S.grain !== 'month') {
@@ -1292,7 +1364,7 @@ function renderSummary(cols) {
     const r = rowFor(m), v = evalCol(m, r, col), main = fmtDelta(v.d);
     const other = oPrev && oPrev.length ? fmtDelta(delta(m, v.c, compute(m, r, oPrev, oWk).v)) : {t: '–', c: ''};
     const u = MET[m].pct ? '' : unitOf(m);
-    return `<div class="tile"><div class="t-l">${esc(MET[m].name)}${baseTag(m)}</div>
+    return `<div class="tile"><div class="t-l">${esc(MET[m].name)}${fprTag(m)}${baseTag(m)}</div>
       <div class="t-v">${fmt(m, v.c)}${u && ok(v.c) ? `<small>${esc(u)}</small>` : ''}</div>
       <div class="t-r"><span>${cmpLbl()}</span><b class="${main.c}${v.pe && v.d ? ' est' : ''}">${main.t}</b></div>
       <div class="t-r"><span>${otherLbl()}</span><b class="${other.c}">${other.t}</b></div>
@@ -1302,7 +1374,7 @@ function renderSummary(cols) {
     const r = rowFor(m), v = evalCol(m, r, col);
     const periods = periodComparisons(col.cur);
     const week = compute(m, r, periods.week, col.wkP ?? null).v, month = compute(m, r, periods.month, null).v;
-    return {m, name: MET[m].name, unit: MET[m].pct ? '%' : unitOf(m), c: v.c, p: v.p, main: fmtDelta(v.d),
+    return {m, name: metName(m), unit: MET[m].pct ? '%' : unitOf(m), c: v.c, p: v.p, main: fmtDelta(v.d),
             other: oPrev && oPrev.length ? fmtDelta(delta(m, v.c, compute(m, r, oPrev, oWk).v)) : {t: '–', c: ''},
             week: fmtDelta(delta(m, v.c, week)), month: fmtDelta(delta(m, v.c, month))};
   })};
@@ -2652,10 +2724,14 @@ function renderInsight() {
     const lead = Math.abs(custEff) >= Math.abs(aovEff) ? '고객수' : '객단가';
     prob.push(`거래액 변화 ${fmtM(V.amt.c - V.amt.p)}원 중 <b>고객수 효과 ${fmtM(custEff)}원 · 객단가 효과 ${fmtM(aovEff)}원</b> — <b>${lead}</b>가 움직임을 이끌었다.`);
   }
-  // 2) 퍼널 진단
-  if (ok(dTr) && ok(dFpr)) {
+  // 2) 퍼널 진단 — 첫구매율의 분모가 무엇인지에 따라 읽는 법이 다르다
+  if (ok(dTr) && ok(dFpr) && fprB() === 'tr') {
     if (dTr > 3 && dFpr < 0) { prob.push(`비회원 트래픽은 <b>${s1(dTr)}%</b>인데 첫구매율은 <b>${s1(dFpr)}%p</b> — 유입은 늘었지만 전환이 따라오지 않는다.`); hypo.push('유입 품질(매체 · 키워드)이나 랜딩·첫구매 동선이 전환을 막고 있다 → 유입 채널별 첫구매율을 나눠 보고 하위 채널의 랜딩을 점검.'); }
     else if (dTr < -3 && dFpr > 0) prob.push(`트래픽은 <b>${s1(dTr)}%</b>로 줄었지만 첫구매율은 <b>${s1(dFpr)}%p</b> — 모수 감소가 실적을 누르고 있다.`);
+  }
+  if (ok(dSg) && ok(dFpr) && fprB() === 'sg') {
+    if (dSg > 3 && dFpr < -0.5) { prob.push(`가입자수는 <b>${s1(dSg)}%</b>인데 가입자 대비 첫구매율은 <b>${s1(dFpr)}%p</b> — 가입은 늘었지만 신규회원 첫구매가 따라오지 않는다.`); hypo.push('가입 유입의 구매 의향이 낮거나 가입 직후 첫구매 유도가 약하다 → 채널별로 가입자 대비 첫구매율을 나눠 보고 낮은 채널의 가입 유인(쿠폰 미끼 여부)을 점검.'); }
+    else if (dSg < -3 && dFpr > 0.5) prob.push(`가입자수는 <b>${s1(dSg)}%</b>로 줄었지만 가입자 대비 첫구매율은 <b>${s1(dFpr)}%p</b> — 가입 모수는 줄었어도 들어온 회원의 구매 전환은 좋아졌다.`);
   }
   if (ok(dSg) && ok(dCr) && dSg > 3 && dCr < -0.5) { prob.push(`가입자수는 <b>${s1(dSg)}%</b>인데 당일가입 CR은 <b>${s1(dCr)}%p</b> — 가입 직후 첫구매 전환이 약해졌다.`); hypo.push('가입 직후 첫구매 유도(웰컴 쿠폰 · 첫구매 전용 노출)가 약하다 → 가입 당일 쿠폰 노출 위치 · 사용률을 확인하고 A/B로 검증.'); }
   if (ok(dJr) && dJr < -0.05) { prob.push(`가입률이 <b>${s1(dJr)}%p</b> — 트래픽 대비 가입 전환이 떨어진다.`); fix.push('가입 동선(간편가입 노출 · 가입 유인)을 우선 점검. 트래픽이 늘어난 채널일수록 가입률이 낮은지 확인.'); }
@@ -3198,7 +3274,7 @@ new ResizeObserver(() => {
 }).observe($('#charts'));
 render();
 if (PRINT_HASH) printParts(PRINT_HASH === 'all' ? DL_PARTS.map(p => p[0]) : PRINT_HASH.split(','), false);
-window.__dash = {get state() { return S; }, render, compute, evalCol, getCols, periodComparisons, seriesKeys, questionRows, fmt, MET, METRICS, CHS, SEGS, YEARS,
+window.__dash = {get state() { return S; }, render, compute, evalCol, getCols, periodComparisons, seriesKeys, questionRows, fmt, MET, metName, METRICS, CHS, SEGS, YEARS,
                  dataFirst: FIRST, dataLast: LAST, get MODEL() { return MODEL; },
                  computeKpi, queryKpi: computeKpi, selStats: () => SEL.stats, selTSV, prodState: PD, renderProd, prodView: () => PVIEW, prodReady: () => !!PRD, queryProducts, productHierarchy, productQuestionFilters, axVal, queryApp, AX, AX_ORDER, renderApp,
                  // 엑셀 다운로드(export.js)가 화면과 같은 값을 쓰도록
